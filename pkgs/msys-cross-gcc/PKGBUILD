@@ -4,31 +4,6 @@ source "$_startdir/../../scripts/msys-cross-common.sh"
 source "$_startdir/../../scripts/extract-target-libs.sh"
 inherit_msys2 "mingw-w64-cross-gcc"
 
-# ---- Fix _build() to match build_gcc.sh configure line-for-line ----
-# Uses _stage_prefix variable (set in build()) instead of hardcoded prefix,
-# so we can create per-target sysroot symlinks under it (like build_gcc.sh NEWBIN).
-eval "$(declare -f _build | sed \
-    -e 's|--prefix=/opt|--prefix="${_stage_prefix}"|g' \
-    -e 's|--libexecdir=/opt/lib|--libexecdir="${_stage_prefix}/libexec"|g' \
-    -e 's|--build=\${CHOST}|--build="${MSYS_CROSS_BUILD}"|' \
-    -e 's|--host=\${CHOST}|--host="${MSYS_CROSS_HOST}"|' \
-    -e 's|--with-{gmp,mpfr,mpc,isl}=/usr|--with-gmp='"$_deps"' --with-mpfr='"$_deps"' --with-mpc='"$_deps"' --with-isl='"$_deps"'|g' \
-    -e 's|--enable-libgomp|--disable-libcc1 --enable-libgomp|g' \
-    -e 's| fortran|,fortran|g' \
-    -e '/export lt_cv_deplibs_check_method/d' \
-    -e 's|CFLAGS="-O2 -pipe"|CFLAGS="-O2 -I'"$_deps"'/include -fbracket-depth=512 -Wno-error"|g' \
-    -e 's|CXXFLAGS="-O2 -pipe"|CXXFLAGS="-O2 -I'"$_deps"'/include -fbracket-depth=512 -Wno-error"|g' \
-    -e 's|--enable-version-specific-runtime-libs|--disable-version-specific-runtime-libs --with-pkgversion="msys2-cross ${pkgver}-${pkgrel}" --with-bugurl="https://github.com/xdqi/msys-cross/issues"|g' \
-    -e 's|--enable-threads=\${_threads}|--enable-threads=posix|g' \
-    -e 's|\bmake all\b|make -j"$(nproc)" all-gcc|g')"
-# all-gcc builds the host driver + backends (cc1/cc1plus/lto1/collect2/lto-wrapper)
-# + gcov/lto-dump, but NOT the target runtime libs. We deliberately do NOT build
-# c++tools (g++-mapper-server, the C++-modules network mapper daemon) or the
-# fixincludes install-tools: in a cross compiler those are effectively dead weight
-# (fixincludes patches the HOST system headers, which a cross toolchain never uses;
-# the file-based module mapper is the default and needs no server). We ship only
-# what users actually invoke: gcc/g++/cpp + the gcov coverage suite + lto-dump.
-
 # ---- Package metadata ----
 _our_pkgrel=1
 pkgrel="${_msys2_pkgrel}.${_our_pkgrel}"
@@ -49,7 +24,7 @@ case "$_mct" in
        return 1 2>/dev/null || exit 1 ;;
 esac
 
-# subdir → our host target triple (passed to _build / _package_one).
+# subdir → our host target triple (passed to _build_one / _package_one).
 _mc_triple() {
     case "$1" in
         mingw64) echo x86_64-w64-mingw32 ;;
@@ -70,10 +45,6 @@ pkgbase="msys-cross-${_mct}-gcc"
 # itself when options has both 'strip' and 'debug'.
 pkgname=("msys-cross-${_mct}-gcc")
 [ "$_mct" = mingw32 ] || pkgname+=("msys-cross-${_mct}-gcc-fortran")
-# Narrow the inherited upstream _targetpkgs to the single selected target so
-# _msys2_build()'s build() loop (for _pkg in "${_targetpkgs[@]}"; ... _build <triple>)
-# compiles ONLY this target. Upstream entries are "${_mingw_suff}-<subdir>-${_realname}".
-_targetpkgs=("${_mingw_suff}-${_mct}-${_realname}")
 arch=('x86_64')
 # strip + debug => small main packages + a separate *-debug package carrying the
 # split debug symbols (the cross-gcc binaries are host Linux ELF, so objcopy
@@ -101,14 +72,6 @@ done
 # `pacman -Ql`), so pacman resolves the correct per-target version/triple/layout
 # and no source URLs / sha256 pins / version quirks are needed here.
 
-# ---- Override: make patching tolerant (a patch may already be partly applied) ----
-apply_patch_with_msg() {
-    for _fname in "$@"; do
-        msg2 "Applying ${_fname}"
-        patch -Nbp1 -i "${srcdir}"/${_fname} || true
-    done
-}
-
 # ---- prepare() — MSYS2's + chimera ----
 prepare() {
     _msys2_prepare
@@ -116,7 +79,43 @@ prepare() {
     apply_patch_with_msg "${_chimera_patches[@]}"
 }
 
-# ---- build() — set up stage prefix (like build_gcc.sh NEWBIN), then MSYS2 loop ----
+# MSYS2 builds all targets and their runtimes with native flags. Keep its
+# source and prepare() but build only the selected host compiler with Zig.
+_build_one() {
+    local target=$1 arch_name=nocona languages=c,c++,lto
+    local -a extra=() make_args=()
+    if [ "${MSYS_CROSS_DUMPSPECS:-0}" = 1 ]; then
+        setup_gcc_probe_tools "$target" || return 1
+        make_args+=("GCC_FOR_TARGET=$_specs_gcc")
+    fi
+    if [ "$_mct" = mingw32 ]; then
+        arch_name=pentium4
+        extra+=(--disable-sjlj-exceptions --with-dwarf2)
+    else
+        languages+=,fortran
+    fi
+
+    mkdir -p "${srcdir}/gcc-build-${target}"
+    cd "${srcdir}/gcc-build-${target}" || return 1
+    "${srcdir}/${_realname}-${pkgver}/configure" \
+        --build="${MSYS_CROSS_BUILD:-x86_64-linux-gnu}" --host="$MSYS_CROSS_HOST" \
+        --target="$target" --prefix="$_stage_prefix" --libexecdir="$_stage_prefix/libexec" \
+        --disable-bootstrap --enable-checking=release --disable-version-specific-runtime-libs \
+        --with-arch="$arch_name" --with-tune=generic --enable-languages="$languages" \
+        --enable-threads=posix --enable-tls --enable-fully-dynamic-string \
+        --enable-libstdcxx-time --disable-libstdcxx-pch --disable-libstdcxx-debug \
+        --disable-libcc1 --enable-libgomp --disable-libssp --disable-multilib \
+        --disable-rpath --disable-win32-registry --disable-werror --disable-symvers \
+        --with-system-zlib --with-gmp="$_deps" --with-mpfr="$_deps" \
+        --with-mpc="$_deps" --with-isl="$_deps" --enable-graphite --enable-lto \
+        --with-gnu-as --with-gnu-ld --with-libiconv \
+        --with-pkgversion="msys2-cross ${pkgver}-${pkgrel}" \
+        --with-bugurl="https://github.com/xdqi/msys-cross/issues" "${extra[@]}" || return 1
+
+    # Avoid building target runtimes, g++-mapper-server and fixincludes tools.
+    make -j"$(nproc)" "${make_args[@]}" all-gcc
+}
+
 build() {
     setup_zig_env
 
@@ -126,65 +125,12 @@ build() {
     mkdir -p "$_stage_prefix"
 
     # Per-target sysroot symlink (xgcc needs headers/CRT for target libs).
-    # Single target ($_mct) — matches the narrowed _targetpkgs that _msys2_build's
-    # _build loop iterates.
+    local _t
     _t="$(_mc_triple "$_mct")"
     rm -rf "$_stage_prefix/$_t"
     ln -sf "$_bootstrap_prefix/$_mct" "$_stage_prefix/$_t"
 
-    # Foreign-host (e.g. arm64 macOS) cross build: GCC's `all-gcc` includes the `specs`
-    # pass (`$(GCC_FOR_TARGET) -dumpspecs > specs`), where GCC_FOR_TARGET defaults to
-    # ./xgcc — the freshly built HOST compiler. When host != build and the host binary is
-    # a foreign format (arm64 Mach-O), the Linux build machine cannot run it. The dumped
-    # specs depend ONLY on the target, so we override GCC_FOR_TARGET for this one make to
-    # a build-runnable SAME-target gcc: the repo's own x86_64-linux-hosted
-    # msys-cross-<target>-gcc (PER TARGET — each target has its own specs). Single make,
-    # no reconfigure. MSYS_CROSS_DUMPSPECS=1 enables it; unset = native build, unchanged.
-    if [ "${MSYS_CROSS_DUMPSPECS:-0}" = 1 ]; then
-        # Build-runnable SAME-target gcc, used only to generate the target `specs` (see
-        # below). prepare-build-sysroot.sh pulls msys-cross-<target>-gcc from the
-        # msys-cross repo into $_bootstrap_prefix/specs-helper (a fixed path that is
-        # deliberately NOT on PATH, so it can never shadow the cross toolchain). We point
-        # at it by absolute path — no `command -v`, no dependence on build order/PATH.
-        export _specs_gcc="${_bootstrap_prefix}/specs-helper/bin/${_t}-gcc"
-        if [ ! -x "$_specs_gcc" ]; then
-            echo "ERROR: specs-helper gcc not found: $_specs_gcc" >&2
-            echo "       run prepare-build-sysroot.sh first (it installs msys-cross-<target>-gcc)." >&2
-            return 1
-        fi
-        # Inject GCC_FOR_TARGET=<helper> into the inherited _build's `make ... all-gcc`.
-        # Two all-gcc steps invoke GCC_FOR_TARGET and would otherwise run the freshly built
-        # HOST xgcc — unrunnable on Linux for a foreign host (arm64 Mach-O):
-        #   - `specs` rule: `$(GCC_FOR_TARGET) -dumpspecs > specs`
-        #   - host self-tests: `$(GCC_FOR_SELFTESTS=...$(GCC_FOR_TARGET)) -fself-test` (spawns cc1)
-        # Both depend ONLY on the target, so the build-runnable same-target helper handles
-        # them: -dumpspecs emits identical specs, and -fself-test no-ops ("self-tests are not
-        # enabled in this build") because the helper carries its own cc1/cc1plus backends.
-        eval "$(declare -f _build | sed \
-            -e 's#make -j"$(nproc)" all-gcc#make -j"$(nproc)" GCC_FOR_TARGET="${_specs_gcc}" all-gcc#')"
-
-        # GCC 16's configure runs an external secrel32 probe (PR80881 Windows-TLS guard):
-        # it ACTUALLY runs as/ld/objdump on a `.secrel32` conftest. Our target as/ld are
-        # arm64 Mach-O — unrunnable here — so the probe dies ("Error occurred while checking
-        # for broken secrel32 relocations") before make starts. Point configure's cached
-        # gcc_cv_as/gcc_cv_ld/gcc_cv_objdump at the wine wrappers around the MSYS2 sysroot's
-        # native <triple>-{as,ld,objdump}.exe (prepare-build-sysroot.sh): the conftest is
-        # target-only so they give correct results, and TLS stays enabled. make all-gcc is
-        # host-only (no target libgcc/libstdc++ built here), so these target tools are only
-        # ever invoked by configure's probe, never the real compile.
-        for _tool in as ld objdump; do
-            _w="${_bootstrap_prefix}/specs-helper/bin/${_t}-${_tool}"
-            if [ ! -x "$_w" ]; then
-                echo "ERROR: secrel32 wine wrapper not found: $_w" >&2
-                echo "       run prepare-build-sysroot.sh first (it generates the as/ld/objdump wrappers)." >&2
-                return 1
-            fi
-        done
-        export gcc_cv_as="${_bootstrap_prefix}/specs-helper/bin/${_t}-as"
-        export gcc_cv_ld="${_bootstrap_prefix}/specs-helper/bin/${_t}-ld"
-        export gcc_cv_objdump="${_bootstrap_prefix}/specs-helper/bin/${_t}-objdump"
-    fi
-    _msys2_build
+    _build_one "$_t"
 }
 
 # ---- _package_one — install + cleanup ----

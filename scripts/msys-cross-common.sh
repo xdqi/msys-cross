@@ -139,6 +139,22 @@ inherit_aur() {
     fi
 }
 
+# GCC 16 runs the target assembler, linker and objdump for its Windows TLS
+# probe. On Linux building a Darwin host compiler, the new Mach-O tools cannot
+# run yet. Use the same-target Wine wrappers generated with the sysroot.
+setup_gcc_probe_tools() {
+    local prefix="$_bootstrap_prefix/specs-helper/bin/$1" tool
+    for tool in gcc as ld objdump; do
+        if [ ! -x "$prefix-$tool" ]; then
+            echo "ERROR: $prefix-$tool missing. Run prepare-build-sysroot.sh first." >&2
+            return 1
+        fi
+    done
+    export gcc_cv_as="$prefix-as" gcc_cv_ld="$prefix-ld" gcc_cv_objdump="$prefix-objdump"
+    # all-gcc also runs the driver to generate specs and invoke self-tests.
+    export _specs_gcc="$prefix-gcc"
+}
+
 # Warning noise from building GCC's tree with zig cc (clang) is handled in the
 # zigcc/zigc++ wrappers, which strip GCC's bare -Wall/-Wextra/-W/-Werror switches
 # (clang-only diagnostics that don't apply to GCC's code). Nothing to do here.
