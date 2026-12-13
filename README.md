@@ -73,7 +73,7 @@ archive tag — see [msys-mirror](msys-mirror/README.md).
 | `x86_64-w64-mingw32` | msvcrt | GCC 16.2.0 |
 | `i686-w64-mingw32` | msvcrt | GCC 16.2.0 |
 | `x86_64-w64-mingw32ucrt` | UCRT | GCC 16.2.0 |
-| `x86_64-pc-cygwin` | cygwin | GCC 15.3.0 |
+| `x86_64-pc-cygwin` | cygwin | GCC 16.2.0 |
 | `x86_64-w64-mingw32` (clang64) | UCRT | host clang/lld wrapper |
 | `aarch64-w64-mingw32` (clangarm64) | UCRT | host clang/lld wrapper |
 
