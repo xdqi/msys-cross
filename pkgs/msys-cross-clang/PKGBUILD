@@ -82,10 +82,15 @@ build() {
     # bootstrap; on darwin it was being emitted as an arm64 Mach-O binary, unrunnable on the
     # Linux builder, which was the open blocker). ${CC%/*} is the scripts/ dir holding
     # zigcc / zigcc-native (CC=$_wrappers/zigcc).
+    # Disable CMake PCH in both stages: LLVM 23 enables PRECOMPILE_HEADERS on
+    # LLVMSupport and reuses it across dependents, which breaks sccache's
+    # distributed builds (-Xclang -emit-pch overrides -E during preprocessing,
+    # and -include-pch cannot be distributed to workers).
     local _nativedir="$srcdir/build-native"
     rm -rf "$_nativedir"
     cmake -G Ninja -S "$_srcname/llvm" -B "$_nativedir" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
         -DLLVM_ENABLE_PROJECTS="clang" \
         -DLLVM_TARGETS_TO_BUILD="all" \
         -DCMAKE_C_COMPILER="${CC%/*}/zigcc-native" \
@@ -151,6 +156,7 @@ build() {
     rm -rf "$_blddir"
     cmake -G Ninja -S "$_srcname/llvm" -B "$_blddir" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
         -DLLVM_ENABLE_PROJECTS="clang;lld" \
         -DLLVM_TARGETS_TO_BUILD="all" \
         -DCMAKE_C_COMPILER="$CC" \
