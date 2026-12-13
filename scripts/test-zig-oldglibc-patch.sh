@@ -7,14 +7,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-ZIG_TAGGED="0.16.0"
+ZIG_LEGACY="0.16.0"
+ZIG_TAGGED="0.17.1"
 ZIG_DEV="0.17.0-dev.657+2faf8debf"   # pinned; harness falls back to current master if 404
 IMAGE="debian:bookworm-slim"
 
 docker run --rm \
     -v "$SCRIPT_DIR/patch_zig_libcxx_oldglibc.sh:/work/scripts/patch_zig_libcxx_oldglibc.sh:ro" \
     -v "$SCRIPT_DIR/zig-patches:/work/scripts/zig-patches:ro" \
-    -e ZIG_TAGGED="$ZIG_TAGGED" -e ZIG_DEV="$ZIG_DEV" \
+    -e ZIG_LEGACY="$ZIG_LEGACY" -e ZIG_TAGGED="$ZIG_TAGGED" -e ZIG_DEV="$ZIG_DEV" \
     "$IMAGE" bash -euo pipefail -c '
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq
@@ -60,7 +61,7 @@ int main(){ Big*p=new Big(); int r=(int)((uintptr_t)p&63); delete p; return r; }
 EOF
 
         # the wrapper expects scripts/zig-patches as a sibling; /work/scripts has both (mounted)
-        for ver in "$ZIG_TAGGED" "$ZIG_DEV"; do
+        for ver in "$ZIG_LEGACY" "$ZIG_TAGGED" "$ZIG_DEV"; do
             echo "==== zig $ver ===="
             d="$(fetch "$ver")"
             ZIG="$d/zig"

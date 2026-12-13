@@ -13,12 +13,7 @@ for host in linux darwin; do (
     # shellcheck disable=SC1090
     source "$root/pkgs/msys-cross-pacman/PKGBUILD"
     [[ " $CFLAGS " == *" -fbracket-depth=512 "* ]] || { echo "$host lost the shared Zig flags"; exit 1; }
-    if [[ "$ZIG_TARGET" == x86_64-* ]]; then
-        # OpenSSL's AVX-512 intrinsics need 512-bit vectors with current Clang.
-        [[ " $CFLAGS $CXXFLAGS " == *" -mevex512 "* && " $CXXFLAGS " == *" -mevex512 "* ]] || {
-            echo "$host CFLAGS/CXXFLAGS lack -mevex512"; exit 1; }
-    else
-        [[ " $CFLAGS $CXXFLAGS " != *mevex512* ]] || { echo "$host is not x86-64"; exit 1; }
-    fi
+    # Zig 0.17.1 bundles Clang 22, which removed -mevex512 and rejects it as an unknown option.
+    [[ " $CFLAGS $CXXFLAGS " != *mevex512* ]] || { echo "$host must not pass removed Clang option -mevex512"; exit 1; }
     echo "PASS pacman env $host"
 ); done

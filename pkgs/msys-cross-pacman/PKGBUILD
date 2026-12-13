@@ -75,16 +75,6 @@ setup_zig_env
 export LDFLAGS=""
 # Make CC a single token usable in the AUR build()'s `sed s|CC=gcc|CC=${CC}|`.
 export CC CXX AR RANLIB
-# OpenSSL 4.x builds its AVX-512 cipher routines from intrinsics and expects
-# 512-bit vectors wherever AVX-512F is enabled. Clang 20 and later only produce
-# them with -mevex512. Restore the earlier default for the x86-64 host; OpenSSL
-# still selects these routines at run time from the CPU flags. The flag does not
-# exist for the arm64 host target.
-case "$ZIG_TARGET" in
-    x86_64-*)
-        export CFLAGS="$CFLAGS -mevex512" CXXFLAGS="$CXXFLAGS -mevex512"
-        ;;
-esac
 
 # ---- Reuse build_deps' prebuilt zlib/zstd (HARD dependency on deps/install) ----
 # pacman would otherwise recompile zlib+zstd that scripts/build_deps.sh already
