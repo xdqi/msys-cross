@@ -105,7 +105,7 @@ build() {
     # would pick up the build host's /usr/lib/libz.so / libzstd.so — a NEW-glibc dynamic
     # lib that would break this clang's old-glibc (≤ 2.11) portability. Pin them.
     #
-    # LLVM_PARALLEL_LINK_JOBS=1: with all backends, the final clang-22 and lld are each
+    # LLVM_PARALLEL_LINK_JOBS=1: with all backends, the final clang and lld are each
     # multi-GB link jobs; linking them in parallel exhausts RAM+swap and the linker is
     # OOM-killed (SIGABRT). Serialize the link step (compile stays fully parallel).
     #
@@ -216,7 +216,9 @@ package_msys-cross-clang() {
 _install_wrappers() {
     local triple=$1 cfg=$2 msystem=$3
     install -d "$pkgdir/bin" "$pkgdir/etc/clang"
-    install -m644 "$srcdir/$cfg" "$pkgdir/etc/clang/$msystem.cfg"
+    # Match the resource headers installed by package_msys-cross-clang.
+    sed "s/@CLANG_MAJOR@/$_resver/g" "$srcdir/$cfg" > "$pkgdir/etc/clang/$msystem.cfg"
+    chmod 644 "$pkgdir/etc/clang/$msystem.cfg"
     local t
     for t in "${_wraptools[@]}"; do
         ln -sf "../libexec/msys-cross-clang/wrapper" "$pkgdir/bin/${triple}-${t}"
