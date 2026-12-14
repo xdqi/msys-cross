@@ -67,9 +67,69 @@ EOF
     echo "PASS $host $variant $pkgver-$pkgrel"
 )
 
+check_fortran_package() (
+    local variant=$1 triple=$2 want_dep=$3
+    unset MSYS_CROSS_DUMPSPECS MSYS_CROSS_BUILD
+    export MSYS_CROSS_TARGET=$variant
+    export BOOTSTRAP_PREFIX="$scratch/bootstrap-f-$variant" INSTALL_PREFIX="$scratch/install-f-$variant" DEPS="$scratch/deps"
+    export srcdir="$scratch/pkg-src-$variant"
+    export pkgdir="$scratch/pkg-out-$variant"
+    mkdir -p "$srcdir" "$pkgdir" "$BOOTSTRAP_PREFIX"
+    # shellcheck disable=SC1090
+    source "$root/scripts/env-linux.sh"
+    # shellcheck disable=SC1090
+    source "$root/pkgs/msys-cross-gcc/PKGBUILD"
+    mkdir -p "$srcdir/gcc-build-$triple/gcc"
+    : > "$srcdir/gcc-build-$triple/gcc/f951"
+    # Stub make and copy_sysroot_pkg to model MSYS2 GCC 16 gcc-fortran layout.
+    # shellcheck disable=SC2317
+    make() { :; }
+    # shellcheck disable=SC2317
+    copy_sysroot_pkg() {
+        local dst=$3
+        local idir="$dst/$variant/lib/gcc/x86_64-w64-mingw32/$pkgver"
+        mkdir -p "$idir/finclude" "$idir/include"
+        : > "$idir/libgfortran.spec"
+        : > "$idir/finclude/ieee_arithmetic.mod"
+        : > "$idir/include/ISO_Fortran_binding.h"
+        : > "$idir/libcaf_single.a"
+        : > "$idir/f951.exe"
+    }
+
+    "package_msys-cross-$variant-gcc-fortran"
+
+    local dep found=0
+    for dep in "${depends[@]}"; do
+        [[ $dep == "$want_dep" ]] && found=1
+    done
+    [[ $found == 1 ]] || {
+        echo "FAIL $variant fortran depends missing $want_dep: ${depends[*]}" >&2
+        return 1
+    }
+    test -f "$pkgdir/lib/gcc/$triple/$pkgver/libgfortran.spec" || {
+        echo "FAIL $variant fortran missing package-root lib/gcc/$triple/$pkgver/libgfortran.spec" >&2
+        return 1
+    }
+    test -f "$pkgdir/lib/gcc/$triple/$pkgver/finclude/ieee_arithmetic.mod" || {
+        echo "FAIL $variant fortran missing package-root finclude/ieee_arithmetic.mod" >&2
+        return 1
+    }
+    test -f "$pkgdir/lib/gcc/$triple/$pkgver/libcaf_single.a" || {
+        echo "FAIL $variant fortran missing package-root libcaf_single.a" >&2
+        return 1
+    }
+    if find "$pkgdir" -name '*.exe' | grep -q .; then
+        echo "FAIL $variant fortran leaked Windows .exe files" >&2
+        return 1
+    fi
+    echo "PASS fortran package $variant ($want_dep)"
+)
+
 for system in linux darwin; do
     check_recipe "$system" mingw64 x86_64-w64-mingw32
     check_recipe "$system" mingw32 i686-w64-mingw32
     check_recipe "$system" ucrt64 x86_64-w64-mingw32ucrt
     check_recipe "$system" cygwin x86_64-pc-cygwin
 done
+check_fortran_package mingw64 x86_64-w64-mingw32 mingw-w64-x86_64-libgfortran
+check_fortran_package ucrt64 x86_64-w64-mingw32ucrt mingw-w64-ucrt-x86_64-libgfortran

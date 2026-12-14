@@ -5,7 +5,7 @@ source "$_startdir/../../scripts/extract-target-libs.sh"
 inherit_msys2 "mingw-w64-cross-gcc"
 
 # ---- Package metadata ----
-_our_pkgrel=1
+_our_pkgrel=2
 pkgrel="${_msys2_pkgrel}.${_our_pkgrel}"
 
 # ---- Single-target build (one target per makepkg run) ----
@@ -244,11 +244,11 @@ _package_one_fortran() {
         rm -rf "$_staged/$target" "${pkgdir}/home"
     fi
     rm -rf "${pkgdir}/share"
-    find "${pkgdir}" -name "*.exe" -delete
-    # libgfortran.a/.dll.a/.spec + finclude/.mod + libcaf_*.a: copy the upstream
-    # gcc-fortran package's files out of the sysroot (pacman -Ql); pacman already
-    # resolved the right version/triple/layout, so no relocation is needed.
+    # libgfortran.spec + finclude/.mod + ISO_Fortran_binding.h + libcaf_*.a: copy the
+    # upstream gcc-fortran package's files out of the sysroot (pacman -Ql), then strip
+    # any Windows host backend exes (f951.exe) that upstream bundles under lib/gcc/.
     copy_sysroot_pkg "$_bootstrap_prefix" "$fpkg" "$pkgdir"
+    find "${pkgdir}" -name "*.exe" -delete
 }
 
 # _place_internal_libs (and copy_sysroot_pkg) now live in the shared helper
@@ -272,8 +272,10 @@ package_msys-cross-mingw64-gcc() {
 
 package_msys-cross-mingw64-gcc-fortran() {
     pkgdesc="Cross GFortran for x86_64-w64-mingw32 target"
-    depends=(msys-cross-mingw64-gcc mingw-w64-x86_64-gcc-libs)
+    depends=(msys-cross-mingw64-gcc mingw-w64-x86_64-gcc-libs
+             mingw-w64-x86_64-libgfortran)
     _package_one_fortran "x86_64-w64-mingw32"
+    _place_internal_libs "x86_64-w64-mingw32" mingw64
 }
 
 package_msys-cross-mingw32-gcc() {
@@ -335,10 +337,14 @@ _ucrt_relink_triple() {
 
 package_msys-cross-ucrt64-gcc-fortran() {
     pkgdesc="Cross GFortran for x86_64-w64-mingw32ucrt target"
-    depends=(msys-cross-ucrt64-gcc mingw-w64-ucrt-x86_64-gcc-libs)
-    # libgfortran from the upstream mingw-w64-ucrt-x86_64-gcc-fortran package in the
-    # sysroot. The libgfortran .a/.mod live under ucrt64/lib (triple-independent),
-    # reached via the symlink; the configured-triple finclude dir is already linked
-    # by _ucrt_relink_triple in the -gcc package.
+    depends=(msys-cross-ucrt64-gcc mingw-w64-ucrt-x86_64-gcc-libs
+             mingw-w64-ucrt-x86_64-libgfortran)
+    # libgfortran.a/.dll.a/.dll come from upstream mingw-w64-ucrt-x86_64-libgfortran
+    # under ucrt64/lib (reached via the x86_64-w64-mingw32ucrt -> ucrt64 symlink).
+    # Compiler-internal files (libgfortran.spec, finclude/*.mod, libcaf_*.a) come from
+    # upstream gcc-fortran under ucrt64/lib/gcc/x86_64-w64-mingw32/<ver> and must also
+    # be placed under our package-root lib/gcc/x86_64-w64-mingw32ucrt/<ver> where the
+    # host gfortran driver searches.
     _package_one_fortran "x86_64-w64-mingw32ucrt"
+    _place_internal_libs "x86_64-w64-mingw32" ucrt64 "x86_64-w64-mingw32ucrt"
 }
