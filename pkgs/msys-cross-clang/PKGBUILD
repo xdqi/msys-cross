@@ -30,7 +30,7 @@ _pkgver=$(grep '^_pkgver=' "$_llvm_pkgbuild" | head -1 | cut -d= -f2)
 pkgbase=msys-cross-clang
 pkgname=(msys-cross-clang msys-cross-clang64 msys-cross-clangarm64)
 pkgver=$_pkgver
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url='https://llvm.org/'
 license=('Apache-2.0 WITH LLVM-exception')

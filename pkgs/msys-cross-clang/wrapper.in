@@ -32,19 +32,28 @@ need_cfg() {
     [ -r "$CFG" ] || { echo "msys-cross-clang: missing config $CFG" >&2; exit 1; }
 }
 
-# The official compiler-rt resource dir (builtins) lives at
-# <SR>/opt/llvm-NN/lib/clang/NN — version tracks the installed sysroot, not our clang,
-# and a .cfg cannot glob, so resolve it at run time. Empty if the sysroot isn't installed
+# The official compiler-rt resource dir (builtins) lives at <SR>/lib/clang/NN
+# (current MSYS2 mainline) or <SR>/opt/llvm-NN/lib/clang/NN (older versioned
+# layout) — version tracks the installed sysroot, not our clang, and a .cfg
+# cannot glob, so resolve it at run time. Empty if the sysroot isn't installed
 # yet (clang will then error clearly on the missing builtins).
 resolve_resource_dir() {
-    set -- "$SR"/opt/llvm-*/lib/clang/*
-    [ -d "$1" ] && printf '%s' "$1"
+    for _d in "$SR"/lib/clang/* "$SR"/opt/llvm-*/lib/clang/*; do
+        if [ -d "$_d" ]; then
+            printf '%s' "$_d"
+            return 0
+        fi
+    done
+    return 0
 }
 
 run_clang() {
     need_cfg
-    local rd; rd="$(resolve_resource_dir)"
-    exec "$CLANG_BIN" --config "$CFG" ${rd:+-resource-dir="$rd"} "$@"
+    _rd="$(resolve_resource_dir)"
+    if [ -n "$_rd" ]; then
+        exec "$CLANG_BIN" --config "$CFG" -resource-dir="$_rd" "$@"
+    fi
+    exec "$CLANG_BIN" --config "$CFG" "$@"
 }
 
 llvm_tool() {

@@ -23,6 +23,46 @@ check_wrapper() (
     echo "PASS wrapper $target $pkgver"
 )
 
+check_wrapper_runtime() (
+    local target=$1 triple=$2 layout=$3 expect_rd=$4
+    local prefix="$scratch/rt-$target-$layout"
+    local lx="$prefix/libexec/msys-cross-clang"
+    mkdir -p "$prefix/bin" "$prefix/etc/clang" "$lx"
+    cp "$root/pkgs/msys-cross-clang/wrapper.in" "$lx/wrapper"
+    chmod +x "$lx/wrapper"
+    ln -sf "../libexec/msys-cross-clang/wrapper" "$prefix/bin/$triple-clang"
+    : > "$prefix/etc/clang/$target.cfg"
+    cat > "$lx/clang" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@"
+EOF
+    chmod +x "$lx/clang"
+    case "$layout" in
+        mainline) mkdir -p "$prefix/$target/lib/clang/23/lib/windows" ;;
+        legacy)   mkdir -p "$prefix/$target/opt/llvm-22/lib/clang/22/lib/windows" ;;
+        missing)  ;;
+    esac
+
+    local out
+    out=$("$prefix/bin/$triple-clang" --version)
+    printf '%s\n' "$out" | grep -Fxq -- "--config"
+    printf '%s\n' "$out" | grep -Fxq -- "$prefix/etc/clang/$target.cfg"
+    printf '%s\n' "$out" | grep -Fxq -- "--version"
+    if [[ -n "$expect_rd" ]]; then
+        printf '%s\n' "$out" | grep -Fxq -- "-resource-dir=$prefix/$expect_rd" || {
+            echo "FAIL $target/$layout: expected -resource-dir=$prefix/$expect_rd, got:" >&2
+            printf '%s\n' "$out" >&2
+            return 1
+        }
+    else
+        ! printf '%s\n' "$out" | grep -q -- '^-resource-dir=' || {
+            echo "FAIL $target/$layout: unexpected -resource-dir" >&2
+            return 1
+        }
+    fi
+    echo "PASS wrapper runtime $target ($layout)"
+)
+
 check_build() (
     local host=$1
     unset MSYS_CROSS_BUILD MSYS_CROSS_DUMPSPECS INSTALL_ARCH
@@ -81,5 +121,8 @@ check_build() (
 
 check_wrapper clang64 x86_64-w64-mingw32
 check_wrapper clangarm64 aarch64-w64-mingw32
+check_wrapper_runtime clang64 x86_64-w64-mingw32 mainline "clang64/lib/clang/23"
+check_wrapper_runtime clangarm64 aarch64-w64-mingw32 legacy "clangarm64/opt/llvm-22/lib/clang/22"
+check_wrapper_runtime clang64 x86_64-w64-mingw32 missing ""
 check_build linux
 check_build darwin
